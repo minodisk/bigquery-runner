@@ -502,6 +502,117 @@ export function createRunnerManager({
       return createResult;
     },
 
+    async previewTable({
+      title,
+      tableReference,
+      maxResults,
+    }: Readonly<{
+      title: string;
+      tableReference: TableReference;
+      maxResults?: number;
+    }>): Promise<
+      Result<
+        Err<"Unknown" | "Authentication" | "NoRows">,
+        {
+          run(): Promise<void>;
+          dispose(): void;
+        }
+      >
+    > {
+      const runnerId: RunnerID = `table://${checksum(
+        JSON.stringify(tableReference)
+      )}`;
+      const logger = parentLogger.createChild(runnerId);
+
+      const status = statusManager.get(runnerId);
+
+      return succeed({
+        async run() {
+          status.loadBilled();
+
+          const config = configManager.get();
+
+          const clientResult = await createClient({
+            keyFilename: config.keyFilename,
+            projectId: tableReference.projectId,
+            location: config.location,
+          });
+          if (!clientResult.success) {
+            logger.error(clientResult);
+            status.errorBilled();
+            const err = unwrap(clientResult);
+            errorManager.show(err);
+            return;
+          }
+          const client = unwrap(clientResult);
+
+          const getTableRowsResult = await client.getTableRows(tableReference, {
+            maxResults: maxResults || config.previewer.rowsPerPage || 100,
+          });
+
+          if (!getTableRowsResult.success) {
+            logger.error(getTableRowsResult);
+            status.errorBilled();
+            const err = unwrap(getTableRowsResult);
+            errorManager.show(err);
+            return;
+          }
+
+          const { structs, page, table } = unwrap(getTableRowsResult);
+
+          logger.log(`fetched table data: ${structs.length} rows`);
+          status.succeedBilled({
+            bytes: "0 B", // No query cost!
+            cacheHit: false,
+          });
+
+          const getRendererResult = await rendererManager.create({
+            runnerId,
+            title,
+          });
+          if (!getRendererResult.success) {
+            logger.error(getRendererResult);
+            errorManager.show(getRendererResult.value);
+            status.errorBilled();
+            return;
+          }
+          const renderer = unwrap(getRendererResult);
+
+          const rendererOpenResult = await renderer.startProcessing();
+          if (!rendererOpenResult.success) {
+            logger.error(rendererOpenResult);
+            await renderer.failProcessing(rendererOpenResult.value);
+            status.errorBilled();
+            return;
+          }
+
+          renderer.reveal();
+
+          // Only render the rows, no schema or job information
+          const renderRowsResult = await renderer.renderRows({
+            structs,
+            table,
+            page,
+          });
+          if (!renderRowsResult.success) {
+            logger.error(renderRowsResult);
+            await renderer.failProcessing(renderRowsResult.value);
+            return;
+          }
+
+          await renderer.successProcessing();
+        },
+
+        dispose() {
+          const renderer = rendererManager.get({ runnerId });
+          if (!renderer || renderer.disposed) {
+            return;
+          }
+          runners.delete(runnerId);
+        },
+      });
+    },
+
     get(runnerId: RunnerID) {
       return runners.get(runnerId);
     },

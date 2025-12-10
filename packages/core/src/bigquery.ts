@@ -54,6 +54,15 @@ export type NoRowsError = Err<"NoRows">;
 
 export type Client = Readonly<{
   getTable(ref: TableReference): Promise<Result<UnknownError, Table>>;
+  getTableRows(
+    ref: TableReference,
+    options?: { maxResults?: number }
+  ): Promise<
+    Result<
+      UnknownError | NoRowsError,
+      { structs: Array<StructuralRow>; page: Page; table: Table }
+    >
+  >;
   createRunJob(
     query: Omit<Query, "dryRun" | "query"> & { query: string }
   ): Promise<
@@ -183,8 +192,64 @@ export async function createClient(
     );
   };
 
+  const getTableRows = async (
+    ref: TableReference,
+    options: { maxResults?: number } = {}
+  ): Promise<
+    Result<
+      UnknownError | NoRowsError,
+      { structs: Array<StructuralRow>; page: Page; table: Table }
+    >
+  > => {
+    return tryCatch(
+      async () => {
+        const tableResult = await getTable(ref);
+        if (!tableResult.success) {
+          throw new Error(tableResult.value.reason);
+        }
+        const table = tableResult.value;
+
+        const [rows] = await bigQuery
+          .dataset(ref.datasetId)
+          .table(ref.tableId)
+          .getRows({
+            maxResults: options.maxResults || 100,
+            wrapIntegers: true,
+          });
+
+        if (!rows || rows.length === 0) {
+          throw new Error("No rows found in the table");
+        }
+
+        const structs = rows as Array<StructuralRow>;
+
+        // Create a simple page object since we're not dealing with query pagination
+        const page = getPage({
+          totalRows: table.numRows || "0",
+          rows: structs.length,
+        });
+
+        return { structs, page, table };
+      },
+      (err) => {
+        const errMessage = errorToString(err);
+        if (errMessage.includes("No rows found")) {
+          return {
+            type: "NoRows" as const,
+            reason: errMessage,
+          };
+        }
+        return {
+          type: "Unknown" as const,
+          reason: errMessage,
+        };
+      }
+    );
+  };
+
   const client: Client = {
     getTable,
+    getTableRows,
 
     async createRunJob(jobOptions) {
       const dryRunJobResult = await runQuery({

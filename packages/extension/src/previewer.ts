@@ -17,19 +17,16 @@ export const createPreviewer = ({
 }) => {
   return {
     async preview(tableReference: TableReference) {
-      const id = getTableName(tableReference);
       const {
         previewer: { rowsPerPage },
       } = configManager.get();
-      const query =
-        `SELECT * FROM \`${id}\`` +
-        (rowsPerPage ? ` LIMIT ${rowsPerPage}` : "");
-      logger.log("query:", query);
 
-      const runnerResult = await runnerManager.preview({
+      logger.log("previewing table:", getTableName(tableReference));
+
+      const runnerResult = await runnerManager.previewTable({
         title: tableReference.tableId,
-        query,
         tableReference,
+        maxResults: rowsPerPage || 100,
       });
       if (!runnerResult.success) {
         logger.error(runnerResult);
