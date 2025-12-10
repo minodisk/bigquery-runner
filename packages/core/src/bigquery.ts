@@ -54,8 +54,14 @@ export type NoRowsError = Err<"NoRows">;
 
 export type Client = Readonly<{
   getTable(ref: TableReference): Promise<Result<UnknownError, Table>>;
-  getTableRows(ref: TableReference, options?: { maxResults?: number }): Promise<
-    Result<UnknownError | NoRowsError, { structs: Array<StructuralRow>; page: Page; table: Table }>
+  getTableRows(
+    ref: TableReference,
+    options?: { maxResults?: number }
+  ): Promise<
+    Result<
+      UnknownError | NoRowsError,
+      { structs: Array<StructuralRow>; page: Page; table: Table }
+    >
   >;
   createRunJob(
     query: Omit<Query, "dryRun" | "query"> & { query: string }
@@ -189,7 +195,12 @@ export async function createClient(
   const getTableRows = async (
     ref: TableReference,
     options: { maxResults?: number } = {}
-  ): Promise<Result<UnknownError | NoRowsError, { structs: Array<StructuralRow>; page: Page; table: Table }>> => {
+  ): Promise<
+    Result<
+      UnknownError | NoRowsError,
+      { structs: Array<StructuralRow>; page: Page; table: Table }
+    >
+  > => {
     return tryCatch(
       async () => {
         const tableResult = await getTable(ref);
@@ -211,7 +222,7 @@ export async function createClient(
         }
 
         const structs = rows as Array<StructuralRow>;
-        
+
         // Create a simple page object since we're not dealing with query pagination
         const page = getPage({
           totalRows: table.numRows || "0",

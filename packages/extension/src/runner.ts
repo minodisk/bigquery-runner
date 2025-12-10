@@ -528,7 +528,6 @@ export function createRunnerManager({
 
       return succeed({
         async run() {
-
           status.loadBilled();
 
           const config = configManager.get();
