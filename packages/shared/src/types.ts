@@ -8,7 +8,7 @@ import type {
 } from "@google-cloud/bigquery";
 import type { Err } from ".";
 
-export type RunnerID = `${"file" | "query"}://${string}`;
+export type RunnerID = `${"file" | "query" | "table"}://${string}`;
 
 export type Field = PrimitiveField | StructField;
 export type PrimitiveField = Readonly<{
